@@ -94,7 +94,10 @@ def test_upload_returns_500_when_ingestion_fails(
     )
 
     assert response.status_code == 500
-    assert "Simulated ingestion failure" in response.json()["detail"]
+    assert response.json()["detail"] == (
+        "Document ingestion failed due to an internal server error."
+    )
+    assert "Simulated ingestion failure" not in response.json()["detail"]
     ingest_mock.assert_called_once()
 
 

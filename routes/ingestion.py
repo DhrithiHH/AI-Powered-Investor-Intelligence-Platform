@@ -1,4 +1,3 @@
-
 import shutil
 import traceback
 from pathlib import Path
@@ -31,9 +30,6 @@ async def upload_document(file: UploadFile = File(...)):
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
     # Prevent client-supplied directory components in the filename.
-    # safe_filename = Path(file.filename).name
-    # file_path = UPLOAD_DIR / safe_filename
-    
     safe_filename = Path(file.filename).name
     file_path = UPLOAD_DIR / safe_filename
 
@@ -42,7 +38,6 @@ async def upload_document(file: UploadFile = File(...)):
             status_code=409,
             detail="A file with this name already exists.",
         )
-    
 
     try:
         # Save the uploaded PDF locally.
@@ -74,15 +69,11 @@ async def upload_document(file: UploadFile = File(...)):
     except HTTPException:
         raise
 
-    
     except Exception as exc:
-        print("\n" + "=" * 70)
-        print(f"UPLOAD FAILED: {safe_filename}")
+        print(f"\nUPLOAD FAILED: {safe_filename}")
         print(f"Exception type: {type(exc).__name__}")
         print(f"Exception message: {exc}")
-        print("Full traceback:")
         traceback.print_exc()
-        print("=" * 70 + "\n")
 
         # Remove the newly saved upload when ingestion fails.
         try:
@@ -97,8 +88,7 @@ async def upload_document(file: UploadFile = File(...)):
         raise HTTPException(
             status_code=500,
             detail=(
-                f"Document ingestion failed: "
-                f"{type(exc).__name__}: {exc}"
+                "Document ingestion failed due to an internal server error."
             ),
         ) from exc
 
