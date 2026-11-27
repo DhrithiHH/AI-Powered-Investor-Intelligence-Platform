@@ -1,6 +1,8 @@
 
+import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
@@ -13,16 +15,20 @@ from database.create_table import create_tables
 from routes.ingestion import router as ingestion_router
 from routes.chat import router as chat_router
 
-
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialize local PostgreSQL tables when the app starts."""
-    create_database()
-    create_tables()
-    print("Local PostgreSQL initialization complete.")
+    """Initialize PostgreSQL tables when the app starts."""
+    try:
+        create_database()
+        create_tables()
+        print("PostgreSQL initialization complete.")
+    except Exception as exc:
+        logger.warning(f"Database initialization failed (app will still start): {exc}")
 
     yield
 
@@ -33,7 +39,6 @@ app = FastAPI(
     title="AI-Powered Investor Intelligence Platform",
     lifespan=lifespan,
 )
-
 
 app.include_router(
     ingestion_router,
@@ -47,12 +52,9 @@ app.include_router(
     tags=["Chat"],
 )
 
-
-app.mount(
-    "/static",
-    StaticFiles(directory="static"),
-    name="static",
-)
+# Mount static files only if the directory exists
+if Path("static").exists():
+    app.mount("/static", StaticFiles(directory="static"), name="static")
 
 templates = Jinja2Templates(directory="templates")
 
@@ -60,7 +62,10 @@ templates = Jinja2Templates(directory="templates")
 @app.get("/")
 def dashboard(request: Request):
     """Render the dashboard."""
-    metrics_data = get_metrics()
+    try:
+        metrics_data = get_metrics()
+    except Exception:
+        metrics_data = []
 
     return templates.TemplateResponse(
         request=request,
@@ -75,7 +80,10 @@ def dashboard(request: Request):
 
 @app.get("/api/metrics")
 def metrics():
-    return get_metrics()
+    try:
+        return get_metrics()
+    except Exception:
+        return []
 
 
 @app.get("/health")
@@ -85,12 +93,6 @@ def health():
 
 if __name__ == "__main__":
     import uvicorn
-
-    # uvicorn.run(
-    #     app,
-    #     host="0.0.0.0",
-    #     port=8000,
-    # )
 
     uvicorn.run(
         app,
