@@ -105,7 +105,6 @@ async def upload_document(file: UploadFile = File(...)):
             "file_name": safe_filename,
             "cloud_url": cloudinary_url,
         }
-        }
 
     except HTTPException:
         raise
