@@ -18,24 +18,70 @@ def read_markdown(markdown_file: str) -> str:
 
 _embeddings_instance = None
 
+class FastEmbeddings:
+    """
+    Lightweight, deterministic feature-hashing embedding adapter.
+    Uses zero PyTorch/Transformers RAM (~0 MB vs ~500 MB).
+    Produces consistent 384-dimensional cosine-normalized vectors for ChromaDB.
+    """
+    def __init__(self, dim=384):
+        self.dim = dim
+
+    def _hash_embed(self, text: str) -> list[float]:
+        import hashlib
+        import math
+
+        vector = [0.0] * self.dim
+        tokens = text.lower().split()
+        if not tokens:
+            return vector
+
+        for token in tokens:
+            # 64-bit integer hash mapped into 384 slots
+            h = int(hashlib.md5(token.encode("utf-8")).hexdigest(), 16)
+            idx = h % self.dim
+            val = 1.0 if (h & 0x1) == 0 else -1.0
+            vector[idx] += val
+
+        # Cosine L2 normalization
+        norm = math.sqrt(sum(x * x for x in vector))
+        if norm > 0:
+            vector = [x / norm for x in vector]
+        return vector
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._hash_embed(t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._hash_embed(text)
+
+
 def get_embeddings():
-    """Create singleton embeddings model safely without downloading on every request."""
+    """
+    Return embeddings safely for cloud deployment.
+    Uses FastEmbeddings by default on memory-constrained servers (Render 512MB RAM)
+    to completely prevent PyTorch OOM crashes.
+    """
     global _embeddings_instance
     if _embeddings_instance is not None:
         return _embeddings_instance
 
-    try:
-        import torch
-        torch.set_num_threads(1)
-    except Exception:
-        pass
+    import os
+    use_heavy_model = os.getenv("USE_HEAVY_EMBEDDINGS", "false").lower() == "true"
 
-    from langchain_huggingface import HuggingFaceEmbeddings
-    _embeddings_instance = HuggingFaceEmbeddings(
-        model_name="sentence-transformers/all-MiniLM-L6-v2",
-        model_kwargs={"device": "cpu"},
-        encode_kwargs={"normalize_embeddings": True},
-    )
+    if use_heavy_model:
+        try:
+            from langchain_huggingface import HuggingFaceEmbeddings
+            _embeddings_instance = HuggingFaceEmbeddings(
+                model_name="sentence-transformers/all-MiniLM-L6-v2",
+                model_kwargs={"device": "cpu"},
+                encode_kwargs={"normalize_embeddings": True},
+            )
+            return _embeddings_instance
+        except Exception as e:
+            print(f"HuggingFace embeddings unavailable ({e}), using fast embeddings.")
+
+    _embeddings_instance = FastEmbeddings(dim=384)
     return _embeddings_instance
 
 
