@@ -16,8 +16,14 @@ def read_markdown(markdown_file: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
+_embeddings_instance = None
+
 def get_embeddings():
-    """Create embeddings model safely."""
+    """Create singleton embeddings model safely without downloading on every request."""
+    global _embeddings_instance
+    if _embeddings_instance is not None:
+        return _embeddings_instance
+
     try:
         import torch
         torch.set_num_threads(1)
@@ -25,11 +31,12 @@ def get_embeddings():
         pass
 
     from langchain_huggingface import HuggingFaceEmbeddings
-    return HuggingFaceEmbeddings(
+    _embeddings_instance = HuggingFaceEmbeddings(
         model_name="sentence-transformers/all-MiniLM-L6-v2",
         model_kwargs={"device": "cpu"},
         encode_kwargs={"normalize_embeddings": True},
     )
+    return _embeddings_instance
 
 
 def chunk_markdown(
