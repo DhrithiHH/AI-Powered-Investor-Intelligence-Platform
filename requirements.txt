@@ -11,3 +11,7 @@ langchain-openai==1.2.2
 langchain-experimental==0.4.2
 pymupdf4llm==1.27.2.3
 python-multipart==0.0.32
+chromadb
+langchain-huggingface
+langchain-text-splitters
+sentence-transformers
