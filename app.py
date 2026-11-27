@@ -59,9 +59,13 @@ if Path("static").exists():
 templates = Jinja2Templates(directory="templates")
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def dashboard(request: Request):
-    """Render the dashboard."""
+    """Render the dashboard (supports GET and HEAD for Render health checks)."""
+    if request.method == "HEAD":
+        from fastapi.responses import Response
+        return Response(status_code=200)
+
     try:
         metrics_data = get_metrics()
     except Exception:
@@ -86,7 +90,7 @@ def metrics():
         return []
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     return {"status": "healthy"}
 
