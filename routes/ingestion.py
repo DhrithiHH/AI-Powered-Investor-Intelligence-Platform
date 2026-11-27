@@ -127,9 +127,7 @@ async def upload_document(file: UploadFile = File(...)):
 
         raise HTTPException(
             status_code=500,
-            detail=(
-                "Document ingestion failed due to an internal server error."
-            ),
+            detail=f"Document ingestion failed: {type(exc).__name__} - {str(exc)}",
         ) from exc
 
     finally:

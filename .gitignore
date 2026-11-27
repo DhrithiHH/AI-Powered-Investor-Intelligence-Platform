@@ -54,4 +54,10 @@ dist/
 secrets.json
 credentials.json
 
+# Local runtime data (PDF uploads, markdown, chroma vector store)
+data/raw_pdfs/
+data/markdown/
+data/chroma_db/
+
+
 
