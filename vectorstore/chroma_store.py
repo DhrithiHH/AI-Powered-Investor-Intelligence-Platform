@@ -4,8 +4,6 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
-import chromadb
-
 
 class ChromaVectorStore:
     """
@@ -21,6 +19,8 @@ class ChromaVectorStore:
         api_key=None,
         index_name="investor_reports",
     ):
+        import chromadb
+
         storage_path = Path("data/chroma_db")
         storage_path.mkdir(parents=True, exist_ok=True)
 

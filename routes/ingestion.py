@@ -4,10 +4,6 @@ from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from ingestion.ingest_documents import ingest_document
-from ingestion.semantic_chunker import get_embeddings
-from vectorstore.chroma_store import ChromaVectorStore
-
 router = APIRouter()
 
 UPLOAD_DIR = Path("data/raw_pdfs")
@@ -40,6 +36,10 @@ async def upload_document(file: UploadFile = File(...)):
         )
 
     try:
+        from ingestion.ingest_documents import ingest_document
+        from ingestion.semantic_chunker import get_embeddings
+        from vectorstore.chroma_store import ChromaVectorStore
+
         # Save the uploaded PDF locally.
         with file_path.open("wb") as buffer:
             shutil.copyfileobj(file.file, buffer)

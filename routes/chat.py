@@ -9,7 +9,6 @@ from sqlalchemy import text
 
 from database.postgres_sql import get_engine
 from llm.gemini_client import get_gemini_client
-from vectorstore.chroma_store import ChromaVectorStore
 
 router = APIRouter()
 
@@ -109,6 +108,7 @@ async def chat(request: ChatRequest):
         metrics = get_stored_metrics(company, year)
 
         # Retrieve report evidence from local ChromaDB.
+        from vectorstore.chroma_store import ChromaVectorStore
         vector_store = ChromaVectorStore()
         retriever = vector_store.get_retriever()
 
