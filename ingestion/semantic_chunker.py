@@ -16,8 +16,15 @@ def read_markdown(markdown_file: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def get_embeddings() -> HuggingFaceEmbeddings:
-    """Create local Hugging Face embeddings."""
+def get_embeddings():
+    """Create embeddings model safely."""
+    try:
+        import torch
+        torch.set_num_threads(1)
+    except Exception:
+        pass
+
+    from langchain_huggingface import HuggingFaceEmbeddings
     return HuggingFaceEmbeddings(
         model_name="sentence-transformers/all-MiniLM-L6-v2",
         model_kwargs={"device": "cpu"},

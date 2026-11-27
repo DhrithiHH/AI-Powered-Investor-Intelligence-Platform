@@ -65,30 +65,13 @@ async def upload_document(file: UploadFile = File(...)):
         )
 
     try:
-        from ingestion.ingest_documents import ingest_document
-        from ingestion.semantic_chunker import get_embeddings
-        from vectorstore.chroma_store import ChromaVectorStore
-
-        # Save the uploaded PDF locally.
+        # Save the uploaded PDF locally first
         with file_path.open("wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
         print(f"\nStarting ingestion: {safe_filename}")
 
-        # Initialize local Hugging Face embeddings.
-        embeddings = get_embeddings()
-
-        # Connect to the persistent local ChromaDB vector store.
-        vector_store = ChromaVectorStore()
-
-        # Parse, chunk, embed, store, extract KPIs, and save metrics.
-        ingest_document(
-            pdf_path=str(file_path),
-            embeddings=embeddings,
-            vector_store=vector_store,
-        )
-
-        # Upload copy to Cloudinary for permanent access and cloud CDN URL
+        # 1. Immediately upload a permanent copy to Cloudinary so file is never lost
         cloudinary_url = None
         try:
             from utils.cloudinary_storage import upload_pdf
@@ -97,6 +80,20 @@ async def upload_document(file: UploadFile = File(...)):
                 print(f"Uploaded to Cloudinary: {cloudinary_url}")
         except Exception as cloud_err:
             print(f"Cloudinary upload skipped or failed: {cloud_err}")
+
+        # 2. Ingest document (PDF -> Markdown -> KPIs -> DB -> Vectorstore)
+        from ingestion.ingest_documents import ingest_document
+        from ingestion.semantic_chunker import get_embeddings
+        from vectorstore.chroma_store import ChromaVectorStore
+
+        embeddings = get_embeddings()
+        vector_store = ChromaVectorStore()
+
+        ingest_document(
+            pdf_path=str(file_path),
+            embeddings=embeddings,
+            vector_store=vector_store,
+        )
 
         print(f"Upload completed successfully: {safe_filename}")
 
