@@ -1,6 +1,6 @@
 # AI-Powered Investor Intelligence Platform
 
-A local-first financial document intelligence system built with FastAPI, PostgreSQL, ChromaDB, and OpenRouter. It ingests company annual-report PDFs, converts them to Markdown, stores semantically searchable passages in a persistent local vector store, deterministically extracts structured financial KPIs from labelled tables, and answers company- and year-scoped financial questions using Retrieval-Augmented Generation (RAG).
+A local-first financial document intelligence system built with FastAPI, PostgreSQL, ChromaDB, and Gemini. It ingests company annual-report PDFs, converts them to Markdown, stores semantically searchable passages in a persistent local vector store, deterministically extracts structured financial KPIs from labelled tables, and answers company- and year-scoped financial questions using Retrieval-Augmented Generation (RAG).
 
 > **Scope disclaimer.** This is a local-development and research tool. It does not provide investment advice, automated trading, guaranteed financial-data accuracy, or institutional-grade analytics.
 
@@ -56,7 +56,7 @@ This platform automates the extraction and retrieval pipeline:
 
 - **Document quality:** Extraction accuracy depends on PDF rendering, table formatting, and PyMuPDF4LLM's Markdown conversion fidelity.
 - **Company/year identification:** Derived from the uploaded filename convention, not from verified report metadata.
-- **LLM behavior:** Narrative extraction and chat answers depend on the selected OpenRouter model's capabilities and availability.
+- **LLM behavior:** Narrative extraction and chat answers depend on the selected Gemini model's capabilities and availability.
 - **Financial correctness:** Parsing success does not constitute independent financial verification.
 
 ---
@@ -73,9 +73,9 @@ This platform automates the extraction and retrieval pipeline:
 | Vector persistence | ChromaDB PersistentClient at `data/chroma_db/`, collection `investor_reports`, cosine similarity | `vectorstore/chroma_store.py` | **Implemented** |
 | Semantic retrieval | Company/year metadata filtering, candidate over-fetching (10×), duplicate removal | `vectorstore/chroma_store.py` | **Implemented and mock-tested** |
 | Financial KPI extraction | Deterministic Markdown table parsing for 6 numeric fields; Amazon FY2024 dedicated extractor | `rag/kpi_extractor_rag.py` | **Implemented and tested** |
-| Narrative field extraction | OpenRouter structured JSON output for risk factors and growth drivers | `rag/kpi_extractor_rag.py`, `llm/openrouter_client.py` | **Implemented** |
+| Narrative field extraction | Gemini structured JSON output for risk factors and growth drivers | `rag/kpi_extractor_rag.py`, `llm/gemini_client.py` | **Implemented** |
 | Metric persistence | INSERT with `ON CONFLICT (company, year) DO UPDATE` upsert to PostgreSQL `financial_metrics` table, backed by a matching UNIQUE constraint | `database/save_metrics.py`, `database/create_table.py` | **Implemented; PostgreSQL integration script verified against PostgreSQL 18** |
-| Grounded chat | Combines PostgreSQL metrics + ChromaDB passages in OpenRouter prompt | `routes/chat.py` | **Implemented and mock-tested** |
+| Grounded chat | Combines PostgreSQL metrics + ChromaDB passages in Gemini prompt | `routes/chat.py` | **Implemented and mock-tested** |
 | Web dashboard | Jinja2 server-rendered dashboard with upload UI, chat interface, and metrics display | `app.py`, `templates/dashboard.html`, `static/style.css` | **Implemented** |
 | Duplicate upload protection | HTTP 409 when filename already exists in `data/raw_pdfs/` | `routes/ingestion.py` | **Implemented and tested** |
 | Failed upload cleanup | Removes newly saved PDF on ingestion failure | `routes/ingestion.py` | **Implemented and tested** |
@@ -98,7 +98,7 @@ This platform automates the extraction and retrieval pipeline:
 | **HuggingFace Embeddings** | Local embedding model (`all-MiniLM-L6-v2`) via `langchain-huggingface` | Not pinned in `requirements.txt` | Active |
 | **LangChain Core** | `Document` type and `RecursiveCharacterTextSplitter` | `1.4.0` | Active |
 | **PyMuPDF4LLM** | PDF-to-Markdown conversion | `1.27.2.3` | Active |
-| **OpenAI SDK** | OpenAI-compatible client for OpenRouter API calls | `2.41.0` | Active |
+| **OpenAI SDK** | OpenAI-compatible client for Gemini API calls | `2.41.0` | Active |
 | **Jinja2** | Server-side HTML template rendering for dashboard | `3.1.6` | Active |
 | **python-dotenv** | Environment variable loading from `.env` | `1.1.1` | Active |
 | **python-multipart** | Multipart form data parsing for file uploads | `0.0.32` | Active |
@@ -145,7 +145,7 @@ flowchart TB
     end
 
     subgraph External["External Services"]
-        OpenRouter["OpenRouter API\nLLM Provider"]
+        Gemini["Gemini API\nLLM Provider"]
     end
 
     Browser --> Root
@@ -165,12 +165,12 @@ flowchart TB
     Upload --> KPI
     KPI -- "table parsing" --> MDStore
     KPI -- "narrative evidence" --> Chroma
-    KPI -- "structured output" --> OpenRouter
+    KPI -- "structured output" --> Gemini
     KPI -- "save metrics" --> Postgres
 
     Chat -- "company list + stored metrics" --> Postgres
     Chat -- "semantic query" --> Chroma
-    Chat -- "prompt + completion" --> OpenRouter
+    Chat -- "prompt + completion" --> Gemini
 
     Root -- "metrics display" --> Postgres
     Metrics --> Postgres
@@ -188,7 +188,7 @@ flowchart TB
 | `ingestion/ingest_documents.py` | Orchestrates the full ingestion pipeline: convert → chunk → embed → store → extract KPIs → save metrics |
 | `vectorstore/chroma_store.py` | ChromaDB wrapper with persistent storage, chunk upload with source replacement, and filtered retrieval with deduplication |
 | `rag/kpi_extractor_rag.py` | Deterministic financial metric extraction from Markdown tables; LLM-based narrative field extraction; evidence collection from local files and vector store |
-| `llm/openrouter_client.py` | OpenRouter API client with JSON mode support, fallback handling, Pydantic validation, and error management |
+| `llm/gemini_client.py` | Gemini API client with JSON mode support, fallback handling, Pydantic validation, and error management |
 | `database/postgres_sql.py` | PostgreSQL connection management, database creation |
 | `database/create_table.py` | DDL for `financial_metrics` table |
 | `database/save_metrics.py` | Metric persistence with upsert logic |
@@ -212,7 +212,7 @@ There is no message queue, background worker, scheduler, caching layer, authenti
 7. **Company/year parsing:** The filename is parsed for company name and year (e.g., `2024_Tesla.pdf` → company=`Tesla`, year=`2024`).
 8. **Chunking:** `RecursiveCharacterTextSplitter` splits the Markdown into overlapping documents (1,800 char chunks, 250 char overlap). Duplicate chunks (by normalized content) are removed.
 9. **Embedding and vector storage:** Each chunk is embedded using the local `all-MiniLM-L6-v2` model. ChromaDB deletes any existing chunks for the same `source_file`, then adds the new documents with metadata (`company`, `year`, `source_file`, `chunk_index`).
-10. **KPI extraction:** The extractor reads the corresponding Markdown file and parses six financial metrics from labelled tables. It then collects narrative evidence from local Markdown sections and ChromaDB, and requests risk factors and growth drivers from OpenRouter as structured JSON.
+10. **KPI extraction:** The extractor reads the corresponding Markdown file and parses six financial metrics from labelled tables. It then collects narrative evidence from local Markdown sections and ChromaDB, and requests risk factors and growth drivers from Gemini as structured JSON.
 11. **Metric persistence:** Extracted metrics are saved to PostgreSQL's `financial_metrics` table.
 12. **Response:** The API returns the filename and a success message.
 
@@ -229,7 +229,7 @@ sequenceDiagram
     participant E as Embedding Model
     participant V as ChromaDB
     participant K as KPI Extractor
-    participant L as OpenRouter
+    participant L as Gemini
     participant D as PostgreSQL
 
     C->>A: POST /api/upload (multipart PDF)
@@ -291,7 +291,7 @@ sequenceDiagram
 5. **Semantic retrieval:** The route embeds the question using the local model and queries ChromaDB with company/year metadata filters for up to 5 unique passages.
 6. **Evidence evaluation:** If neither metrics nor passages exist, a no-data message is returned without calling the LLM.
 7. **Prompt construction:** Structured metrics and retrieved passages are placed in clearly separated prompt sections. The prompt instructs the LLM to treat PostgreSQL as authoritative for structured data and to avoid fabricating figures.
-8. **LLM completion:** OpenRouter is called with temperature 0.1 using the configured model (default: `liquid/lfm-2.5-2.6b:free`).
+8. **LLM completion:** Gemini is called with temperature 0.1 using the configured model (default: `gemini-2.5-flash`).
 9. **Response:** The answer, resolved company, year, and retrieval flags (`metrics_found`, `report_passages_found`) are returned.
 
 ### Sequence Diagram
@@ -303,7 +303,7 @@ sequenceDiagram
     participant D as PostgreSQL
     participant E as Embedding Model
     participant V as ChromaDB
-    participant L as OpenRouter
+    participant L as Gemini
 
     C->>A: POST /api/chat {question, company?, year?}
     A->>A: Validate and strip question
@@ -398,7 +398,7 @@ A specialized function handles Amazon's specific consolidated statement layout, 
 1. **Local Markdown evidence:** Searches the report file for income statement, cash flow, balance sheet, risk factor, and growth strategy sections using heading patterns. Skips table-of-contents entries using heuristics (short passages, `....` dotted lines).
 2. **ChromaDB vector evidence:** Retrieves up to 2 passages each for risk factors and growth drivers using semantic queries filtered by company and year.
 3. **Context construction:** Evidence is deduplicated, prioritized (local risk → vector risk → local growth → vector growth), and truncated to 5,000 characters.
-4. **LLM request:** `get_structured_completion` sends the evidence to OpenRouter with JSON mode enabled, requesting a `NarrativeMetrics` Pydantic model (lists of strings for each field).
+4. **LLM request:** `get_structured_completion` sends the evidence to Gemini with JSON mode enabled, requesting a `NarrativeMetrics` Pydantic model (lists of strings for each field).
 5. **Graceful degradation:** If the LLM call fails, deterministic numeric results are preserved and narrative lists remain empty.
 
 ### Test-Verified Extraction Behavior
@@ -513,7 +513,7 @@ Active routes are registered in `app.py`. No route declares authentication or au
 {"status": "healthy"}
 ```
 
-This does not verify PostgreSQL, ChromaDB, embedding model, or OpenRouter connectivity.
+This does not verify PostgreSQL, ChromaDB, embedding model, or Gemini connectivity.
 
 ### GET /api/metrics
 
@@ -621,7 +621,7 @@ This does not verify PostgreSQL, ChromaDB, embedding model, or OpenRouter connec
 | **200** | Answer, company-resolution request, or no-data message |
 | **400** | Question is whitespace-only after stripping |
 | **422** | Standard FastAPI/Pydantic validation failure (missing field, wrong type) |
-| **503** | OpenRouter rate-limit error |
+| **503** | Gemini rate-limit error |
 | **500** | Other exception (database, vector store, embedding, or provider failure) |
 
 **Interactive documentation:** Available at `http://127.0.0.1:8000/docs` (Swagger UI) and `http://127.0.0.1:8000/redoc` when the application is running.
@@ -655,7 +655,7 @@ This does not verify PostgreSQL, ChromaDB, embedding model, or OpenRouter connec
 ├── vectorstore/
 │   └── chroma_store.py             # ChromaDB persistent wrapper and retriever
 ├── llm/
-│   └── openrouter_client.py        # OpenRouter API client with structured output
+│   └── gemini_client.py            # Gemini API client with structured output
 ├── database/
 │   ├── postgres_sql.py             # Connection management, database creation
 │   ├── create_table.py             # DDL for financial_metrics table
@@ -692,7 +692,7 @@ This does not verify PostgreSQL, ChromaDB, embedding model, or OpenRouter connec
 |---|---|---|
 | **Python 3.10+** | Runtime | No minimum version is pinned; type hints use `X \| None` syntax (3.10+) |
 | **PostgreSQL** | Financial metrics storage | Must allow connecting to `postgres` maintenance database for auto-creation |
-| **OpenRouter API key** | LLM calls for chat and narrative extraction | Required for full functionality |
+| **Gemini API key** | LLM calls for chat and narrative extraction | Required for full functionality |
 | **Internet access** | First-run embedding model download | `sentence-transformers/all-MiniLM-L6-v2` is downloaded and cached by HuggingFace on first use |
 
 ### Environment Configuration
@@ -711,12 +711,12 @@ POSTGRES_PORT=5432
 POSTGRES_SSLMODE=disable
 
 # Required for chat and narrative extraction
-OPENROUTER_API_KEY=your_openrouter_api_key
+GEMINI_API_KEY=your_gemini_api_key
 
-# Optional OpenRouter settings (defaults shown)
-OPENROUTER_MODEL=liquid/lfm-2.5-2.6b:free
-OPENROUTER_TIMEOUT_SECONDS=45
-OPENROUTER_MAX_OUTPUT_TOKENS=1200
+# Optional Gemini settings (defaults shown)
+GEMINI_MODEL=gemini-2.5-flash
+GEMINI_TIMEOUT_SECONDS=45
+GEMINI_MAX_OUTPUT_TOKENS=1200
 ```
 
 | Variable | Required | Default | Used By |
@@ -727,10 +727,10 @@ OPENROUTER_MAX_OUTPUT_TOKENS=1200
 | `POSTGRES_HOST` | No | `localhost` | `database/postgres_sql.py` |
 | `POSTGRES_PORT` | No | `5432` | `database/postgres_sql.py` |
 | `POSTGRES_SSLMODE` | No | `disable` | `database/postgres_sql.py` |
-| `OPENROUTER_API_KEY` | Yes* | — | `llm/openrouter_client.py` |
-| `OPENROUTER_MODEL` | No | `liquid/lfm-2.5-2.6b:free` | `llm/openrouter_client.py`, `routes/chat.py` |
-| `OPENROUTER_TIMEOUT_SECONDS` | No | `45` | `llm/openrouter_client.py` |
-| `OPENROUTER_MAX_OUTPUT_TOKENS` | No | `1200` | `llm/openrouter_client.py` |
+| `GEMINI_API_KEY` | Yes* | — | `llm/gemini_client.py` |
+| `GEMINI_MODEL` | No | `gemini-2.5-flash` | `llm/gemini_client.py`, `routes/chat.py` |
+| `GEMINI_TIMEOUT_SECONDS` | No | `45` | `llm/gemini_client.py` |
+| `GEMINI_MAX_OUTPUT_TOKENS` | No | `1200` | `llm/gemini_client.py` |
 
 \* Required for chat and KPI narrative extraction. Upload and deterministic KPI extraction work without it but narrative fields will fail.
 
@@ -874,8 +874,8 @@ curl "http://127.0.0.1:8000/api/metrics"
 | No company identifiable | Asks user to specify a company | 200 | Tested: `test_chat_requires_company_when_not_identifiable` |
 | No metrics and no passages | Returns "No stored metrics or relevant report passages found..." | 200 | Tested: `test_chat_returns_graceful_message_when_no_data_exists` |
 | Metrics exist but no passages | LLM is still called with metrics-only context | 200 | Tested: `test_chat_uses_metrics_when_no_report_passages_exist` |
-| OpenRouter rate limit | "The chat model is temporarily unavailable..." | 503 | `routes/chat.py` L231–239 |
-| OpenRouter general failure | "Chat request failed due to an internal server error." | 500 | Tested: `test_chat_handles_openrouter_failure` |
+| Gemini rate limit | "The chat model is temporarily unavailable..." | 503 | `routes/chat.py` L231–239 |
+| Gemini general failure | "Chat request failed due to an internal server error." | 500 | Tested: `test_chat_handles_gemini_failure` |
 | Ingestion failure | PDF cleanup attempted; generic error returned | 500 | Tested: `test_upload_returns_500_when_ingestion_fails` |
 | Ingestion failure — file cleanup | Newly saved PDF is deleted; confirmed non-existence | 500 | Tested: `test_upload_removes_new_file_when_ingestion_fails` |
 | Internal error details | Exception details are logged server-side, never exposed in API responses | — | `routes/ingestion.py` L88–93, `routes/chat.py` L241–250 |
@@ -911,7 +911,7 @@ python -m pytest tests/ -v
 | **Upload route** | Extension rejection, mocked successful upload, ingestion failure handling, duplicate protection, failed-upload file cleanup | `ingest_document`, `ChromaVectorStore`, `get_embeddings` | Real PDF conversion, real embeddings, real ChromaDB, real PostgreSQL |
 | **Filename parsing** | Three filename patterns (`2024_Company`, `2024_Report_Company`, `Company_2024`) | Nothing | Arbitrary filenames, non-ASCII, edge cases |
 | **KPI extraction** | Amazon FY2024 fixture values, wrong-year guard, generic company extraction, negative values, missing values, table-header reset across tables | MARKDOWN_DIR (monkeypatched to tmp_path) | Real PDF → Markdown pipeline, all report formats, currencies |
-| **Chat route** | Company resolution (explicit, inferred, ambiguous), no-data path, metrics-only path, OpenRouter failure | Database engine, stored metrics, vector store, LLM client | Live database, live ChromaDB, live LLM, answer quality |
+| **Chat route** | Company resolution (explicit, inferred, ambiguous), no-data path, metrics-only path, Gemini failure | Database engine, stored metrics, vector store, LLM client | Live database, live ChromaDB, live LLM, answer quality |
 | **Retriever** | Company/year filter construction, result structure | ChromaDB collection, embeddings | Real vector similarity, real persistence |
 
 ### Test Classification
@@ -954,13 +954,13 @@ python -m pytest tests/ -v
 
 **Trade-off:** Entirely dependent on user naming convention. No validation against actual report content. Typos or misattributed filenames propagate into stored metrics and vector metadata.
 
-### OpenRouter as LLM Provider
+### Gemini as LLM Provider
 
-**Chosen:** Use OpenRouter's OpenAI-compatible API with a free-tier default model.
+**Chosen:** Use Gemini's OpenAI-compatible API with `gemini-2.5-flash` as the default model.
 
-**Why:** Eliminates the need for local GPU resources or a paid API subscription for development. The OpenAI SDK compatibility simplifies integration.
+**Why:** Provides a hosted model without local GPU resources. The OpenAI SDK compatibility simplifies integration.
 
-**Trade-off:** Dependent on external service availability and rate limits. Free-tier models may have quality limitations. No local fallback exists.
+**Trade-off:** Dependent on external service availability and rate limits. No local fallback exists.
 
 ### Generic Error Responses
 
@@ -1010,7 +1010,7 @@ python -m pytest tests/ -v
 | Generic error responses | Internal exceptions are not exposed in API responses | `routes/ingestion.py` L88–93, `routes/chat.py` L241–250 |
 | Credential isolation | Secrets loaded from `.env`; `.env` is gitignored | `.gitignore` L23–24, `database/postgres_sql.py` |
 | Database identifier safety | `psycopg2.sql.Identifier` used for database name in DDL | `database/postgres_sql.py` L62, L86–88 |
-| LLM output validation | OpenRouter responses are JSON-parsed and Pydantic-validated; all-null results are rejected | `llm/openrouter_client.py` L254–283 |
+| LLM output validation | Gemini responses are JSON-parsed and Pydantic-validated; all-null results are rejected | `llm/gemini_client.py` L254–283 |
 
 ### Current Security Limitations
 
@@ -1090,7 +1090,7 @@ A local-first FastAPI application that combines three data-processing strategies
 
 1. **Deterministic extraction** — Financial metrics (revenue, net income, operating income, cash flow, total assets, total liabilities) are parsed directly from Markdown tables using section tracking, label matching, and fiscal-year column identification. This approach is reproducible and testable.
 
-2. **LLM-assisted narrative extraction** — Risk factors and growth drivers are extracted using structured LLM output from OpenRouter, grounded in evidence collected from both local Markdown sections and semantically retrieved vector-store passages.
+2. **LLM-assisted narrative extraction** — Risk factors and growth drivers are extracted using structured LLM output from Gemini, grounded in evidence collected from both local Markdown sections and semantically retrieved vector-store passages.
 
 3. **RAG-based question answering** — User questions are answered by combining stored structured metrics with semantically relevant report passages in a carefully constructed prompt that separates and labels evidence sources.
 

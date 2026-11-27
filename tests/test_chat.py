@@ -50,7 +50,7 @@ def mock_llm(answer="Tesla revenue was $97,690 million."):
     return client_mock
 
 
-@patch.object(chat_module, "get_openrouter_client")
+@patch.object(chat_module, "get_gemini_client")
 @patch.object(chat_module, "ChromaVectorStore")
 @patch.object(chat_module, "get_stored_metrics")
 @patch.object(chat_module, "get_engine")
@@ -137,7 +137,7 @@ def test_identify_year_from_question():
     ) == 2024
 
 
-@patch.object(chat_module, "get_openrouter_client")
+@patch.object(chat_module, "get_gemini_client")
 @patch.object(chat_module, "ChromaVectorStore")
 @patch.object(chat_module, "get_stored_metrics")
 @patch.object(chat_module, "get_engine")
@@ -182,7 +182,7 @@ def test_chat_returns_graceful_message_when_no_data_exists(
     llm_mock.assert_not_called()
 
 
-@patch.object(chat_module, "get_openrouter_client")
+@patch.object(chat_module, "get_gemini_client")
 @patch.object(chat_module, "ChromaVectorStore")
 @patch.object(chat_module, "get_stored_metrics")
 @patch.object(chat_module, "get_engine")
@@ -230,11 +230,11 @@ def test_chat_uses_metrics_when_no_report_passages_exist(
     llm_mock.return_value.chat.completions.create.assert_called_once()
 
 
-@patch.object(chat_module, "get_openrouter_client")
+@patch.object(chat_module, "get_gemini_client")
 @patch.object(chat_module, "ChromaVectorStore")
 @patch.object(chat_module, "get_stored_metrics")
 @patch.object(chat_module, "get_engine")
-def test_chat_handles_openrouter_failure(
+def test_chat_handles_gemini_failure(
     engine_mock,
     metrics_mock,
     vector_store_mock,
@@ -254,7 +254,7 @@ def test_chat_handles_openrouter_failure(
     vector_store_mock.return_value = mock_retrieval()
 
     llm_mock.return_value.chat.completions.create.side_effect = (
-        RuntimeError("Simulated OpenRouter failure")
+        RuntimeError("Simulated Gemini failure")
     )
 
     response = client.post(
@@ -267,8 +267,8 @@ def test_chat_handles_openrouter_failure(
     )
 
     assert response.status_code == 500
-    # assert "Simulated OpenRouter failure" in response.json()["detail"]
+    # assert "Simulated Gemini failure" in response.json()["detail"]
     assert response.json()["detail"] == (
         "Chat request failed due to an internal server error."
     )
-    assert "Simulated OpenRouter failure" not in response.json()["detail"]
+    assert "Simulated Gemini failure" not in response.json()["detail"]

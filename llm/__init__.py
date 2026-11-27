@@ -3,4 +3,4 @@
 Makes the `llm` directory importable as a Python package.
 """
 
-__all__ = ["openrouter_client"]
+__all__ = ["gemini_client"]

@@ -11,31 +11,27 @@ from pydantic import BaseModel, ValidationError
 
 load_dotenv()
 
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-REQUEST_TIMEOUT_SECONDS = float(
-    os.getenv("OPENROUTER_TIMEOUT_SECONDS", "45")
-)
-MAX_OUTPUT_TOKENS = int(
-    os.getenv("OPENROUTER_MAX_OUTPUT_TOKENS", "1200")
-)
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+REQUEST_TIMEOUT_SECONDS = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "45"))
+MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "1200"))
 
 T = TypeVar("T", bound=BaseModel)
 
 
-def get_openrouter_client() -> OpenAI:
-    """Create an OpenAI-compatible client for OpenRouter."""
+def get_gemini_client() -> OpenAI:
+    """Create an OpenAI-compatible client for the Gemini API."""
 
-    api_key = os.getenv("OPENROUTER_API_KEY")
+    api_key = os.getenv("GEMINI_API_KEY")
 
     if not api_key:
         raise RuntimeError(
-            "OPENROUTER_API_KEY is missing. "
+            "GEMINI_API_KEY is missing. "
             "Add it to your project's .env file."
         )
 
     return OpenAI(
         api_key=api_key,
-        base_url=OPENROUTER_BASE_URL,
+        base_url=GEMINI_BASE_URL,
         timeout=REQUEST_TIMEOUT_SECONDS,
         max_retries=0,
     )
@@ -92,7 +88,7 @@ def _request_completion(
     started = time.perf_counter()
 
     print(
-        f"\nSending request to OpenRouter | "
+        f"\nSending request to Gemini | "
         f"model={model} | JSON mode={use_json_mode} | "
         f"timeout={REQUEST_TIMEOUT_SECONDS:.0f}s",
         flush=True,
@@ -115,7 +111,7 @@ def _request_completion(
         actual_model = getattr(response, "model", None) or model
 
         print(
-            f"OpenRouter responded in {elapsed:.1f}s | "
+            f"Gemini responded in {elapsed:.1f}s | "
             f"actual_model={actual_model}",
             flush=True,
         )
@@ -126,7 +122,7 @@ def _request_completion(
         elapsed = time.perf_counter() - started
 
         print(
-            f"OpenRouter request failed after {elapsed:.1f}s | "
+            f"Gemini request failed after {elapsed:.1f}s | "
             f"error_type={type(exc).__name__}",
             flush=True,
         )
@@ -143,11 +139,11 @@ def get_structured_completion(
 
     selected_model = (
         model
-        or os.getenv("OPENROUTER_MODEL")
-        or "liquid/lfm-2.5-2.6b:free"
+        or os.getenv("GEMINI_MODEL")
+        or "gemini-2.5-flash"
     )
 
-    client = get_openrouter_client()
+    client = get_gemini_client()
     schema = response_model.model_json_schema()
 
     messages = [
@@ -202,7 +198,7 @@ def get_structured_completion(
 
         if not json_mode_unsupported:
             raise RuntimeError(
-                f"OpenRouter rejected the request for "
+                f"Gemini rejected the request for "
                 f"{selected_model!r}: {exc}"
             ) from exc
 
@@ -221,7 +217,7 @@ def get_structured_completion(
 
     if not response.choices:
         raise RuntimeError(
-            f"OpenRouter returned no choices for {selected_model!r}."
+            f"Gemini returned no choices for {selected_model!r}."
         )
 
     choice = response.choices[0]
@@ -238,7 +234,7 @@ def get_structured_completion(
 
     if not content or not content.strip():
         raise RuntimeError(
-            "OpenRouter returned an empty response. "
+            "Gemini returned an empty response. "
             f"Requested model: {selected_model}; "
             f"actual model: {actual_model}; "
             f"finish reason: {finish_reason}."
@@ -247,7 +243,7 @@ def get_structured_completion(
     if finish_reason == "length":
         raise RuntimeError(
             "The model response was truncated because it reached "
-            "the output-token limit. Increase OPENROUTER_MAX_OUTPUT_TOKENS "
+            "the output-token limit. Increase GEMINI_MAX_OUTPUT_TOKENS "
             "in .env and retry."
         )
 
@@ -257,7 +253,7 @@ def get_structured_completion(
         preview = " ".join(content.split())[:300]
 
         raise RuntimeError(
-            "OpenRouter did not return a valid JSON object. "
+            "Gemini did not return a valid JSON object. "
             f"Requested model: {selected_model}; "
             f"actual model: {actual_model}; "
             f"finish reason: {finish_reason}; "

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from database.postgres_sql import get_engine
-from llm.openrouter_client import get_openrouter_client
+from llm.gemini_client import get_gemini_client
 from vectorstore.chroma_store import ChromaVectorStore
 
 router = APIRouter()
@@ -186,11 +186,11 @@ Instructions:
 
 """
 
-        client = get_openrouter_client()
+        client = get_gemini_client()
         response = client.chat.completions.create(
             model=os.getenv(
-                "OPENROUTER_MODEL",
-                "liquid/lfm-2.5-2.6b:free"
+                "GEMINI_MODEL",
+                "gemini-2.5-flash"
             ),
             messages=[
                 {
@@ -226,7 +226,7 @@ Instructions:
 
     
     except Exception as exc:
-        from openai import RateLimitError
+        from openai import RateLimitError, InternalServerError, NotFoundError
 
         if isinstance(exc, RateLimitError):
             raise HTTPException(
@@ -238,8 +238,29 @@ Instructions:
                 ),
             ) from exc
 
+        # Gemini returns InternalServerError (503) when the model is overloaded.
+        if isinstance(exc, InternalServerError):
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "The Gemini model is temporarily overloaded or unavailable. "
+                    "Please try again in a few seconds."
+                ),
+            ) from exc
+
+        # Model name is wrong or deprecated.
+        if isinstance(exc, NotFoundError):
+            model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Model '{model_name}' was not found or is no longer available. "
+                    "Update GEMINI_MODEL in your .env file to a valid model name "
+                    "(e.g. gemini-3.8-flash) and restart the server."
+                ),
+            ) from exc
+
         # Keep implementation details in the server logs, not API responses.
-        import logging
         logging.getLogger(__name__).exception(
             "Chat request failed"
         )
