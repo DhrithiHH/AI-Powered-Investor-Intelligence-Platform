@@ -15,3 +15,4 @@ chromadb
 langchain-huggingface
 langchain-text-splitters
 sentence-transformers
+cloudinary>=1.41.0
