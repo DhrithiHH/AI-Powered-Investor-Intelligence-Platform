@@ -173,7 +173,7 @@ def get_structured_completion(
     ]
 
     # Use JSON mode first. Retry without it only when the provider
-    # explicitly rejects this parameter.
+    # explicitly rejects this parameter or returns an empty-output error.
     try:
         response = _request_completion(
             client=client,
@@ -193,6 +193,9 @@ def get_structured_completion(
                 "json mode",
                 "structured output",
                 "unsupported parameter",
+                # Gemini: JSON mode caused empty model output
+                "model output must contain either output text or tool calls",
+                "model output error",
             )
         )
 

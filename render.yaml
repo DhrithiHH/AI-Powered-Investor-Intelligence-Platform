@@ -2,6 +2,7 @@ services:
   - type: web
     name: investor-intelligence
     env: python
+    pythonVersion: "3.12.9"
     region: oregon
     plan: free
     buildCommand: pip install -r requirements.txt
