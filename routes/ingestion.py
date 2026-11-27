@@ -122,9 +122,10 @@ async def upload_document(file: UploadFile = File(...)):
                 flush=True,
             )
 
+        # Return status 400 instead of 500 so Render/Cloudflare proxies never replace it with a generic 500 page
         raise HTTPException(
-            status_code=500,
-            detail=f"Document ingestion failed: {type(exc).__name__} - {str(exc)}",
+            status_code=400,
+            detail=f"Ingestion error [{type(exc).__name__}]: {str(exc)}",
         ) from exc
 
     finally:
