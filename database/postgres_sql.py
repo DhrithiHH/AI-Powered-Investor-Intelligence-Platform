@@ -43,7 +43,12 @@ def get_engine(database: str | None = None):
 
 
 def create_database() -> None:
-    """Create the target database if it does not already exist."""
+    """Create the target database if it does not already exist.
+
+    On managed providers (Aiven, Render, Supabase, Neon) the
+    maintenance database is typically 'defaultdb' or 'postgres'.
+    We try both so the app works on local and cloud PostgreSQL.
+    """
 
     target_db = os.getenv("POSTGRES_DATABASE")
     host = os.getenv("POSTGRES_HOST", "localhost")
@@ -58,17 +63,32 @@ def create_database() -> None:
             "POSTGRES_PASSWORD in .env."
         )
 
-    # Avoid interpolating an untrusted database name into SQL.
     from psycopg2 import sql
 
-    conn = psycopg2.connect(
-        host=host,
-        port=port,
-        database="postgres",
-        user=user,
-        password=password,
-        sslmode=sslmode,
-    )
+    # Try maintenance databases in order: defaultdb (Aiven/cloud), then postgres (local).
+    maintenance_dbs = ["defaultdb", "postgres"]
+    conn = None
+
+    for mdb in maintenance_dbs:
+        try:
+            conn = psycopg2.connect(
+                host=host,
+                port=port,
+                database=mdb,
+                user=user,
+                password=password,
+                sslmode=sslmode,
+            )
+            break
+        except psycopg2.OperationalError:
+            continue
+
+    if conn is None:
+        raise RuntimeError(
+            "Could not connect to a maintenance database "
+            f"(tried: {maintenance_dbs}). "
+            "Check your POSTGRES_* settings."
+        )
 
     try:
         conn.autocommit = True
