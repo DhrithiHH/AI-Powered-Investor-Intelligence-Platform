@@ -90,12 +90,16 @@ def ingest_document(
 
     # Step 5: Persist extracted financial metrics in PostgreSQL.
     if metrics:
-        save_metrics(
-            company=company,
-            year=int(year) if year.isdigit() else None,
-            metrics=metrics,
-        )
-        print(f"Saved financial metrics for {company} ({year}).")
+        try:
+            save_metrics(
+                company=company,
+                year=int(year) if year.isdigit() else None,
+                metrics=metrics,
+            )
+            print(f"Saved financial metrics for {company} ({year}).")
+        except Exception as db_err:
+            print(f"Warning: Failed to save metrics to database: {db_err}")
+            # If the database write fails, we log it and continue rather than crashing the upload
     else:
         print(f"No financial metrics extracted for {company} ({year}).")
 

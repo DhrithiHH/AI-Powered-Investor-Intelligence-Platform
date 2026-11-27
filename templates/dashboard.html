@@ -615,13 +615,14 @@ document.addEventListener("DOMContentLoaded", () => {
                 progressContainer.style.display = 'none';
                 try {
                     const res = JSON.parse(xhr.responseText);
+                    const errorDetail = res.detail || res.message || (typeof res === 'string' ? res : JSON.stringify(res));
                     showToast(
                         'Ingestion Failed',
-                        res.detail || res.message || 'Error processing report.',
+                        errorDetail,
                         'error'
                     );
                 } catch(e) {
-                    showToast('Ingestion Failed', 'Internal server error occurred.', 'error');
+                    showToast('Ingestion Failed', `Status ${xhr.status}: ${xhr.statusText || 'Internal server error occurred.'}`, 'error');
                 }
             }
         };
