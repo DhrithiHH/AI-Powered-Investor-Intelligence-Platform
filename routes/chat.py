@@ -2,13 +2,16 @@
 import os
 import re
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
 
-from database.postgres_sql import get_engine
-from llm.gemini_client import get_gemini_client
+from ingestion.ingest_documents import parse_company_year
+from llm.gemini_client import get_gemini_client, get_model_name
+from rag.kpi_extractor_rag import find_markdown_file
+from utils.cloudinary_storage import list_pdfs
+from utils.file_analysis import get_cached_analysis
 
 router = APIRouter()
 
@@ -20,28 +23,8 @@ class ChatRequest(BaseModel):
 
 
 def get_stored_metrics(company: str, year: int | None = None):
-    """Fetch the latest stored metrics for the requested company and year."""
-    query = """
-        SELECT company, year, revenue, net_income, operating_income,
-               cash_flow, total_assets, total_liabilities,
-               risk_factors, growth_drivers
-        FROM financial_metrics
-        WHERE LOWER(company) = LOWER(:company)
-    """
-    params = {"company": company}
-
-    if year is not None:
-        query += " AND year = :year"
-        params["year"] = str(year)
-
-    query += " ORDER BY created_at DESC LIMIT 1"
-
-    with get_engine().connect() as connection:
-        row = connection.execute(
-            text(query), params
-        ).mappings().first()
-
-    return dict(row) if row else None
+    """Fetch analyzed metrics for the requested company and year from file cache."""
+    return get_cached_analysis(company=company, year=year)
 
 
 def identify_company(question: str, known_companies: list[str]):
@@ -73,18 +56,13 @@ async def chat(request: ChatRequest):
         )
 
     try:
-        # Resolve the company using the request or companies in PostgreSQL.
-        with get_engine().connect() as connection:
-            company_rows = connection.execute(
-                text("""
-                    SELECT DISTINCT company
-                    FROM financial_metrics
-                    WHERE company IS NOT NULL
-                    ORDER BY company
-                """)
-            ).fetchall()
-
-        known_companies = [row[0] for row in company_rows]
+        # Resolve known companies from Cloudinary-stored report files.
+        known_companies_set: dict[str, str] = {}
+        for file_info in list_pdfs():
+            c_name, _ = parse_company_year(Path(file_info["name"]))
+            if c_name:
+                known_companies_set.setdefault(c_name.lower(), c_name)
+        known_companies = sorted(known_companies_set.values())
 
         company = request.company.strip() if request.company else None
         year = request.year
@@ -122,6 +100,13 @@ async def chat(request: ChatRequest):
         report_context = "\n\n".join(
             doc.page_content for doc in docs
         )
+
+        # Fallback to local converted Markdown file if ChromaDB has no chunks yet
+        if not report_context.strip():
+            md_path = find_markdown_file(company=company, year=year)
+            if md_path and md_path.is_file():
+                md_text = md_path.read_text(encoding="utf-8", errors="ignore")
+                report_context = md_text[:8000]
         # print("\n" + "=" * 70)
         # print("DEBUG: CHROMADB EVIDENCE RETRIEVED FOR CHAT")
         # print("=" * 70)
@@ -148,8 +133,8 @@ async def chat(request: ChatRequest):
             )
         else:
             metric_context = (
-                "No structured financial metrics were found for this "
-                "company and year in PostgreSQL."
+                "No cached KPI summary was found for this company and year; "
+                "rely on the report file evidence below."
             )
 
         if not report_context.strip():
@@ -188,10 +173,7 @@ Instructions:
 
         client = get_gemini_client()
         response = client.chat.completions.create(
-            model=os.getenv(
-                "GEMINI_MODEL",
-                "gemini-2.5-flash"
-            ),
+            model=get_model_name(),
             messages=[
                 {
                     "role": "system",
@@ -250,13 +232,13 @@ Instructions:
 
         # Model name is wrong or deprecated.
         if isinstance(exc, NotFoundError):
-            model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+            model_name = get_model_name()
             raise HTTPException(
                 status_code=400,
                 detail=(
                     f"Model '{model_name}' was not found or is no longer available. "
-                    "Update GEMINI_MODEL in your .env file to a valid model name "
-                    "(e.g. gemini-3.8-flash) and restart the server."
+                    "Update OPENROUTER_MODEL (or GEMINI_MODEL) in your .env file to a valid model name "
+                    "and restart the server."
                 ),
             ) from exc
 

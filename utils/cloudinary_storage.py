@@ -1,4 +1,5 @@
 import os
+import urllib.request
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -62,6 +63,34 @@ def list_pdfs() -> list[dict]:
     import cloudinary.api
 
     files_by_name: dict[str, dict] = {}
+
+    def _collect(resources: list[dict], default_rt: str = "image") -> None:
+        for res in resources:
+            public_id = res.get("public_id", "")
+            base_name = Path(public_id).name
+            fmt = res.get("format")
+            if fmt and not base_name.lower().endswith(f".{fmt.lower()}"):
+                display_name = f"{base_name}.{fmt}"
+            else:
+                display_name = base_name
+
+            if not display_name.lower().endswith(".pdf"):
+                continue
+
+            secure_url = res.get("secure_url")
+            if not secure_url:
+                continue
+
+            files_by_name[display_name] = {
+                "name": display_name,
+                "size_bytes": res.get("bytes", 0),
+                "cloud_url": secure_url,
+                "view_url": secure_url,
+                "download_url": secure_url,
+                "resource_type": res.get("resource_type", default_rt),
+                "source": "cloudinary",
+            }
+
     # Query 'raw' first, then 'image' so viewable 'image' PDFs take precedence on name collisions.
     for resource_type in ("raw", "image"):
         try:
@@ -71,32 +100,27 @@ def list_pdfs() -> list[dict]:
                 resource_type=resource_type,
                 max_results=100,
             )
-            for res in result.get("resources", []):
-                public_id = res.get("public_id", "")
-                base_name = Path(public_id).name
-                fmt = res.get("format")
-                if fmt and not base_name.lower().endswith(f".{fmt.lower()}"):
-                    display_name = f"{base_name}.{fmt}"
-                else:
-                    display_name = base_name
-
-                if not display_name.lower().endswith(".pdf"):
-                    continue
-
-                secure_url = res.get("secure_url")
-                if not secure_url:
-                    continue
-
-                files_by_name[display_name] = {
-                    "name": display_name,
-                    "size_bytes": res.get("bytes", 0),
-                    "cloud_url": secure_url,
-                    "view_url": secure_url,
-                    "download_url": secure_url,
-                    "resource_type": resource_type,
-                    "source": "cloudinary",
-                }
+            _collect(result.get("resources", []), resource_type)
         except Exception as exc:
             print(f"Cloudinary list ({resource_type}) failed: {exc}")
 
+    # Also query by asset_folder for Cloudinary accounts in Dynamic Folder Mode.
+    try:
+        if hasattr(cloudinary.api, "resources_by_asset_folder"):
+            folder_result = cloudinary.api.resources_by_asset_folder(
+                "investor_reports",
+                max_results=100,
+            )
+            _collect(folder_result.get("resources", []))
+    except Exception as exc:
+        print(f"Cloudinary asset_folder list failed: {exc}")
+
     return list(files_by_name.values())
+
+
+def download_pdf(cloud_url: str, dest_path: str | Path) -> Path:
+    """Download a PDF from Cloudinary to a local destination path."""
+    target = Path(dest_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    urllib.request.urlretrieve(cloud_url, str(target))
+    return target

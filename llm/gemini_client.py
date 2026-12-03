@@ -12,21 +12,52 @@ from pydantic import BaseModel, ValidationError
 load_dotenv()
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-REQUEST_TIMEOUT_SECONDS = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "45"))
-MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "1200"))
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+REQUEST_TIMEOUT_SECONDS = float(
+    os.getenv("LLM_TIMEOUT_SECONDS")
+    or os.getenv("GEMINI_TIMEOUT_SECONDS", "45")
+)
+MAX_OUTPUT_TOKENS = int(
+    os.getenv("LLM_MAX_OUTPUT_TOKENS")
+    or os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "1200")
+)
 
 T = TypeVar("T", bound=BaseModel)
 
 
-def get_gemini_client() -> OpenAI:
-    """Create an OpenAI-compatible client for the Gemini API."""
+def is_openrouter_enabled() -> bool:
+    """Return True when an OpenRouter API key is configured."""
+    return bool(os.getenv("OPENROUTER_API_KEY", "").strip())
 
-    api_key = os.getenv("GEMINI_API_KEY")
+
+def get_model_name(model: str | None = None) -> str:
+    """Resolve the model name for OpenRouter or Gemini."""
+    if model:
+        return model
+    if is_openrouter_enabled():
+        return os.getenv("OPENROUTER_MODEL", "").strip() or "openrouter/auto"
+    return os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+
+def get_gemini_client() -> OpenAI:
+    """Create an OpenAI-compatible client for OpenRouter (preferred) or Gemini."""
+
+    openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if openrouter_key:
+        base_url = os.getenv("OPENROUTER_BASE_URL", OPENROUTER_BASE_URL)
+        return OpenAI(
+            api_key=openrouter_key,
+            base_url=base_url,
+            timeout=REQUEST_TIMEOUT_SECONDS,
+            max_retries=0,
+        )
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
     if not api_key:
         raise RuntimeError(
-            "GEMINI_API_KEY is missing. "
-            "Add it to your project's .env file."
+            "OPENROUTER_API_KEY or GEMINI_API_KEY is missing. "
+            "Add one to your project's .env file."
         )
 
     return OpenAI(
@@ -137,11 +168,7 @@ def get_structured_completion(
 ) -> T:
     """Generate structured output and validate it with Pydantic."""
 
-    selected_model = (
-        model
-        or os.getenv("GEMINI_MODEL")
-        or "gemini-2.5-flash"
-    )
+    selected_model = get_model_name(model)
 
     client = get_gemini_client()
     schema = response_model.model_json_schema()

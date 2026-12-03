@@ -45,13 +45,22 @@
 
             
 
-        <!-- Uploaded Reports List -->
+        <!-- Available Reports List -->
         <div class="uploaded-files-section">
             <div class="uploaded-files-header">
-                <span>Uploaded Reports</span>
+                <span>Available Reports</span>
             </div>
             <div class="uploaded-files-list" id="uploadedFilesList">
-                <div class="uploaded-files-empty">Loading reports...</div>
+                {% if available_files %}
+                    {% for file in available_files %}
+                    <div class="uploaded-file-item">
+                        <span class="uploaded-file-name" title="{{ file.name }}">{{ file.name }}</span>
+                        <a class="uploaded-file-view-btn" href="{{ file.view_url or file.cloud_url or file.download_url }}" target="_blank" rel="noopener noreferrer">View</a>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="uploaded-files-empty">No reports available yet.</div>
+                {% endif %}
             </div>
         </div>
 
@@ -62,7 +71,7 @@
                 <span class="stat-val" id="statsCompanies">{{ total_companies }}</span>
             </div>
             <div class="stat-row">
-                <span class="stat-label">Reports Analyzed</span>
+                <span class="stat-label">Available Reports</span>
                 <span class="stat-val" id="statsReports">{{ total_reports }}</span>
             </div>
         </div>
@@ -338,6 +347,22 @@
                 </div>
             </div>
         </section>
+        {% elif available_company_list %}
+        <!-- Reports exist, but KPI metrics have not been extracted into PostgreSQL yet -->
+        <div class="deep-dive-card" style="padding: 36px 32px;">
+            <h2 style="font-size: 20px; margin-bottom: 8px;">Reports Ready ({{ available_company_list | length }} Companies)</h2>
+            <p style="color: var(--text-secondary); margin-bottom: 20px; font-size: 14px;">
+                Your report files are available in the sidebar and ready for AI Analyst chat, but their structured KPIs have not been saved to PostgreSQL yet.
+            </p>
+            <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                {% for item in available_company_list %}
+                <span class="company-badge-name" style="padding: 8px 14px; border: 1px solid var(--border-color); border-radius: 10px; background: rgba(255,255,255,0.02);">
+                    <span class="company-logo-avatar">{{ item.company[:2] | upper }}</span>
+                    <span>{{ item.company }}{% if item.year %} ({{ item.year }}){% endif %}</span>
+                </span>
+                {% endfor %}
+            </div>
+        </div>
         {% else %}
         <!-- Empty State -->
         <div class="deep-dive-card" style="text-align: center; padding: 60px 40px;">
@@ -393,8 +418,8 @@
                 <label class="chat-context-label">Company</label>
                 <select id="chatCompanySelect" class="chat-context-select">
                     <option value="">All Companies</option>
-                    {% for row in metrics %}
-                    <option value="{{ row.company }}">{{ row.company }} ({{ row.year }})</option>
+                    {% for item in available_company_list %}
+                    <option value="{{ item.company }}" data-year="{{ item.year }}">{{ item.company }}{% if item.year %} ({{ item.year }}){% endif %}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -743,10 +768,12 @@ async function sendMessage() {
     const companySelect = document.getElementById('chatCompanySelect');
     const selectedCompany = companySelect ? companySelect.value : '';
 
-    // Determine year from companyData if a company is selected
+    // Determine year from companyData or selected option's data-year
     let selectedYear = null;
     if (selectedCompany && companyData[selectedCompany]) {
         selectedYear = parseInt(companyData[selectedCompany].year) || null;
+    } else if (companySelect && companySelect.selectedOptions.length > 0) {
+        selectedYear = parseInt(companySelect.selectedOptions[0].dataset.year) || null;
     }
 
     // Add user message to chat
@@ -880,10 +907,10 @@ function showToast(title, message, type = 'success') {
     }, 5000);
 }
 
-// Fetch and render uploaded reports from /api/files (Cloudinary + local)
+// Fetch and render available reports from /api/files (Cloudinary + local)
 async function loadUploadedFiles() {
     const listEl = document.getElementById('uploadedFilesList');
-    if (!listEl) return;
+    const statsReportsEl = document.getElementById('statsReports');
 
     try {
         const res = await fetch('/api/files');
@@ -891,35 +918,42 @@ async function loadUploadedFiles() {
         const data = await res.json();
         const files = data.files || [];
 
-        if (files.length === 0) {
-            listEl.innerHTML = '<div class="uploaded-files-empty">No reports uploaded yet.</div>';
-            return;
+        if (statsReportsEl) {
+            statsReportsEl.textContent = files.length;
         }
 
-        listEl.innerHTML = '';
-        files.forEach((file) => {
-            const url = file.view_url || file.cloud_url || file.download_url;
-            const item = document.createElement('div');
-            item.className = 'uploaded-file-item';
+        if (listEl) {
+            if (files.length === 0) {
+                listEl.innerHTML = '<div class="uploaded-files-empty">No reports available yet.</div>';
+            } else {
+                listEl.innerHTML = '';
+                files.forEach((file) => {
+                    const url = file.view_url || file.cloud_url || file.download_url;
+                    const item = document.createElement('div');
+                    item.className = 'uploaded-file-item';
 
-            const nameSpan = document.createElement('span');
-            nameSpan.className = 'uploaded-file-name';
-            nameSpan.title = file.name;
-            nameSpan.textContent = file.name;
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = 'uploaded-file-name';
+                    nameSpan.title = file.name;
+                    nameSpan.textContent = file.name;
 
-            const link = document.createElement('a');
-            link.className = 'uploaded-file-view-btn';
-            link.href = url;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            link.textContent = 'View';
+                    const link = document.createElement('a');
+                    link.className = 'uploaded-file-view-btn';
+                    link.href = url;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.textContent = 'View';
 
-            item.appendChild(nameSpan);
-            item.appendChild(link);
-            listEl.appendChild(item);
-        });
+                    item.appendChild(nameSpan);
+                    item.appendChild(link);
+                    listEl.appendChild(item);
+                });
+            }
+        }
     } catch (err) {
-        listEl.innerHTML = '<div class="uploaded-files-empty">Could not load reports.</div>';
+        if (listEl) {
+            listEl.innerHTML = '<div class="uploaded-files-empty">Could not load reports.</div>';
+        }
     }
 }
 

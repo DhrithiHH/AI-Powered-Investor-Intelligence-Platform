@@ -9,11 +9,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from dotenv import load_dotenv
 
-from database.metrics import get_metrics
-from database.postgres_sql import create_database
-from database.create_table import create_tables
-from routes.ingestion import router as ingestion_router
+from ingestion.ingest_documents import parse_company_year
+from routes.ingestion import list_uploaded_files, router as ingestion_router
 from routes.chat import router as chat_router
+from utils.cloudinary_storage import list_pdfs
+from utils.file_analysis import load_analysis_for_cloudinary_files
 
 load_dotenv()
 
@@ -22,16 +22,9 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialize PostgreSQL tables when the app starts."""
-    try:
-        create_database()
-        create_tables()
-        print("PostgreSQL initialization complete.")
-    except Exception as exc:
-        logger.warning(f"Database initialization failed (app will still start): {exc}")
-
+    """Application startup and shutdown lifecycle."""
+    print("Application startup complete (Cloudinary + file-based analysis mode).")
     yield
-
     print("Application shutdown complete.")
 
 
@@ -67,7 +60,28 @@ def dashboard(request: Request):
         return Response(status_code=200)
 
     try:
-        metrics_data = get_metrics()
+        available_files = list_uploaded_files().get("files", [])
+    except Exception:
+        available_files = []
+
+    available_companies: dict[str, dict] = {}
+    for file_info in available_files:
+        company_name, year_str = parse_company_year(Path(file_info["name"]))
+        if company_name:
+            key = company_name.lower()
+            if key not in available_companies:
+                available_companies[key] = {
+                    "company": company_name,
+                    "year": year_str,
+                }
+
+    available_company_list = sorted(
+        available_companies.values(),
+        key=lambda item: item["company"].lower(),
+    )
+
+    try:
+        metrics_data = load_analysis_for_cloudinary_files(available_files)
     except Exception:
         metrics_data = []
 
@@ -76,8 +90,10 @@ def dashboard(request: Request):
         name="dashboard.html",
         context={
             "metrics": metrics_data,
-            "total_companies": len(metrics_data),
-            "total_reports": len(metrics_data),
+            "available_files": available_files,
+            "available_company_list": available_company_list,
+            "total_companies": len(available_companies),
+            "total_reports": len(available_files),
         },
     )
 
@@ -85,7 +101,7 @@ def dashboard(request: Request):
 @app.get("/api/metrics")
 def metrics():
     try:
-        return get_metrics()
+        return load_analysis_for_cloudinary_files(list_pdfs())
     except Exception:
         return []
 
