@@ -9,11 +9,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from dotenv import load_dotenv
 
-from ingestion.ingest_documents import parse_company_year
 from routes.ingestion import list_uploaded_files, router as ingestion_router
 from routes.chat import router as chat_router
 from utils.cloudinary_storage import list_pdfs
-from utils.file_analysis import load_analysis_for_cloudinary_files
+from utils.file_analysis import load_analysis_for_cloudinary_files, parse_company_year
 
 load_dotenv()
 

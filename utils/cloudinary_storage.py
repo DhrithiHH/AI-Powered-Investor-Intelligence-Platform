@@ -1,9 +1,19 @@
 import os
+import time
 import urllib.request
 from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
+
+_PDF_CACHE_TTL_SECONDS = 60.0
+_pdf_list_cache: dict[str, object] = {"expires_at": 0.0, "files": []}
+
+
+def invalidate_pdf_cache() -> None:
+    """Clear the cached Cloudinary PDF listing."""
+    _pdf_list_cache["expires_at"] = 0.0
+    _pdf_list_cache["files"] = []
 
 
 def get_cloudinary_config():
@@ -48,14 +58,20 @@ def upload_pdf(file_path: str, filename: str) -> str | None:
         access_mode="public",
     )
 
+    invalidate_pdf_cache()
     return response.get("secure_url")
 
 
-def list_pdfs() -> list[dict]:
+def list_pdfs(use_cache: bool = True) -> list[dict]:
     """
     List PDF files stored in Cloudinary under the 'investor_reports/' folder.
     Checks both 'image' (auto-detected PDFs) and 'raw' (legacy uploads).
+    Uses a short in-memory TTL cache to avoid repeated Admin API calls per page load.
     """
+    now = time.monotonic()
+    if use_cache and now < float(_pdf_list_cache["expires_at"]):
+        return list(_pdf_list_cache["files"])
+
     cfg = get_cloudinary_config()
     if not cfg:
         return []
@@ -115,7 +131,10 @@ def list_pdfs() -> list[dict]:
     except Exception as exc:
         print(f"Cloudinary asset_folder list failed: {exc}")
 
-    return list(files_by_name.values())
+    result_files = list(files_by_name.values())
+    _pdf_list_cache["files"] = result_files
+    _pdf_list_cache["expires_at"] = time.monotonic() + _PDF_CACHE_TTL_SECONDS
+    return result_files
 
 
 def download_pdf(cloud_url: str, dest_path: str | Path) -> Path:

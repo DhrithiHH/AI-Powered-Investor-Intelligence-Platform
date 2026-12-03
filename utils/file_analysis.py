@@ -1,11 +1,29 @@
 import json
 from pathlib import Path
 
-from ingestion.ingest_documents import parse_company_year
-from rag.kpi_extractor_rag import extract_financial_metrics_from_markdown
-
 ANALYSIS_CACHE_DIR = Path("data/analysis_cache")
 MARKDOWN_DIR = Path("data/markdown")
+
+
+def parse_company_year(pdf_file: Path) -> tuple[str, str]:
+    """Parse company and year from a PDF filename."""
+    stem = Path(pdf_file).stem
+    parts = stem.split("_")
+
+    if parts and parts[0].isdigit() and len(parts) >= 2:
+        year = parts[0]
+        company = " ".join(parts[1:]).strip()
+    elif len(parts) >= 2 and parts[-1].isdigit():
+        year = parts[-1]
+        company = " ".join(parts[:-1]).strip()
+    elif len(parts) >= 2:
+        company = parts[0]
+        year = parts[1]
+    else:
+        company = stem
+        year = ""
+
+    return company, year
 
 
 def _normalize_text_list(value) -> str | None:
@@ -83,6 +101,8 @@ def load_analysis_for_cloudinary_files(cloudinary_files: list[dict]) -> list[dic
             md_path = MARKDOWN_DIR / f"{stem}.md"
             if md_path.is_file():
                 try:
+                    from rag.kpi_extractor_rag import extract_financial_metrics_from_markdown
+
                     year_int = int(year) if year.isdigit() else None
                     extracted = extract_financial_metrics_from_markdown(
                         company=company,

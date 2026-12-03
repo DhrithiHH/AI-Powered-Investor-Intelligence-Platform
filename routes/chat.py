@@ -7,11 +7,9 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ingestion.ingest_documents import parse_company_year
 from llm.gemini_client import get_gemini_client, get_model_name
-from rag.kpi_extractor_rag import find_markdown_file
 from utils.cloudinary_storage import list_pdfs
-from utils.file_analysis import get_cached_analysis
+from utils.file_analysis import get_cached_analysis, parse_company_year
 
 router = APIRouter()
 
@@ -103,6 +101,8 @@ async def chat(request: ChatRequest):
 
         # Fallback to local converted Markdown file if ChromaDB has no chunks yet
         if not report_context.strip():
+            from rag.kpi_extractor_rag import find_markdown_file
+
             md_path = find_markdown_file(company=company, year=year)
             if md_path and md_path.is_file():
                 md_text = md_path.read_text(encoding="utf-8", errors="ignore")
