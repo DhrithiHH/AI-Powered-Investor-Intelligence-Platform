@@ -148,10 +148,10 @@ You are an investor intelligence assistant.
 The requested company is {company}.
 The requested year is {year if year is not None else "not specified"}.
 
-POSTGRESQL STRUCTURED DATA:
+STRUCTURED FINANCIAL METRICS (FROM REPORT FILE):
 {metric_context}
 
-CHROMADB REPORT EVIDENCE:
+REPORT EVIDENCE PASSAGES:
 {report_context}
 
 USER QUESTION:
@@ -159,15 +159,15 @@ USER QUESTION:
 
 Instructions:
 1. Answer only about the requested company and year.
-2. Use PostgreSQL as the authoritative source for structured financial metrics.
+2. Use the structured financial metrics above as the authoritative source for reported numbers.
 3. Preserve stored figures, units, and metric definitions exactly.
-4. Use ChromaDB passages only for claims they actually support.
+4. Use report evidence passages only for claims they actually support.
 5. Never invent, estimate, infer, or supplement financial figures, growth rates, deployment numbers, dates, or risk disclosures.
 6. If the evidence mentions a growth driver without providing its numerical growth, describe it qualitatively. Do not add numbers from memory.
 7. Distinguish operating cash flow from investing cash flow, financing cash flow, and total net change in cash.
 8. If the requested detail is absent from the supplied data and passages, explicitly say that it was not found in the available evidence.
 9. Identify the reporting year for every financial figure.
-10. Keep the answer concise and clearly organized.
+10. Keep the answer concise and clearly organized using short bullet points (avoid wide markdown tables).
 
 """
 
