@@ -45,6 +45,16 @@
 
             
 
+        <!-- Uploaded Reports List -->
+        <div class="uploaded-files-section">
+            <div class="uploaded-files-header">
+                <span>Uploaded Reports</span>
+            </div>
+            <div class="uploaded-files-list" id="uploadedFilesList">
+                <div class="uploaded-files-empty">Loading reports...</div>
+            </div>
+        </div>
+
         <!-- Stats Overview -->
         <div class="stats-summary">
             <div class="stat-row">
@@ -869,6 +879,51 @@ function showToast(title, message, type = 'success') {
         }, 400);
     }, 5000);
 }
+
+// Fetch and render uploaded reports from /api/files (Cloudinary + local)
+async function loadUploadedFiles() {
+    const listEl = document.getElementById('uploadedFilesList');
+    if (!listEl) return;
+
+    try {
+        const res = await fetch('/api/files');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const files = data.files || [];
+
+        if (files.length === 0) {
+            listEl.innerHTML = '<div class="uploaded-files-empty">No reports uploaded yet.</div>';
+            return;
+        }
+
+        listEl.innerHTML = '';
+        files.forEach((file) => {
+            const url = file.view_url || file.cloud_url || file.download_url;
+            const item = document.createElement('div');
+            item.className = 'uploaded-file-item';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'uploaded-file-name';
+            nameSpan.title = file.name;
+            nameSpan.textContent = file.name;
+
+            const link = document.createElement('a');
+            link.className = 'uploaded-file-view-btn';
+            link.href = url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'View';
+
+            item.appendChild(nameSpan);
+            item.appendChild(link);
+            listEl.appendChild(item);
+        });
+    } catch (err) {
+        listEl.innerHTML = '<div class="uploaded-files-empty">Could not load reports.</div>';
+    }
+}
+
+document.addEventListener('DOMContentLoaded', loadUploadedFiles);
 </script>
 </body>
 </html>

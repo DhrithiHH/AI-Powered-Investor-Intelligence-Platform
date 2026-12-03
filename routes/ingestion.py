@@ -12,15 +12,36 @@ UPLOAD_DIR = Path("data/raw_pdfs")
 
 @router.get("/files")
 def list_uploaded_files():
-    """List all uploaded PDF files currently stored on the server."""
+    """List all uploaded PDF files from Cloudinary and local server storage."""
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    files = []
+    files_by_name: dict[str, dict] = {}
+
     for file in UPLOAD_DIR.glob("*.pdf"):
-        files.append({
+        local_url = f"/api/files/{file.name}"
+        files_by_name[file.name] = {
             "name": file.name,
             "size_bytes": file.stat().st_size,
-            "download_url": f"/api/files/{file.name}"
-        })
+            "view_url": local_url,
+            "download_url": local_url,
+            "source": "local",
+        }
+
+    try:
+        from utils.cloudinary_storage import list_pdfs
+        for cloud_file in list_pdfs():
+            name = cloud_file["name"]
+            if name in files_by_name:
+                # Keep local size if non-zero, but prefer Cloudinary URL for viewing
+                files_by_name[name]["cloud_url"] = cloud_file["cloud_url"]
+                files_by_name[name]["view_url"] = cloud_file["view_url"]
+                files_by_name[name]["download_url"] = cloud_file["download_url"]
+                files_by_name[name]["source"] = "cloudinary"
+            else:
+                files_by_name[name] = cloud_file
+    except Exception as exc:
+        print(f"Cloudinary file listing skipped: {exc}")
+
+    files = sorted(files_by_name.values(), key=lambda f: f["name"].lower())
     return {"files": files}
 
 
@@ -35,6 +56,7 @@ def download_uploaded_file(filename: str):
         path=str(file_path),
         media_type="application/pdf",
         filename=safe_name,
+        content_disposition_type="inline",
     )
 
 
